@@ -51,7 +51,7 @@ export function TypingPracticeUI() {
   // TTS State
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string | undefined>();
-  const [speechRate, setSpeechRate] = useState(0.8);
+  const [speechRate, setSpeechRate] = useState(1.0);
   const [speechPitch, setSpeechPitch] = useState(1);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -436,7 +436,7 @@ export function TypingPracticeUI() {
               </Tabs>
               <div className="flex items-center space-x-2">
                 <Switch id="ai-mode" checked={useAi} onCheckedChange={setUseAi} />
-                <Label htmlFor="ai-mode" className='text-white'>Use AI Sentences</Label>
+                <Label htmlFor="ai-mode">Use AI Sentences</Label>
                 {renderTtsControls()}
               </div>
             </div>
@@ -512,5 +512,3 @@ export function TypingPracticeUI() {
     </div>
   );
 }
-
-    
