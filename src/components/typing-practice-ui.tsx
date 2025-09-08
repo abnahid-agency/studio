@@ -51,7 +51,7 @@ export function TypingPracticeUI() {
   // TTS State
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string | undefined>();
-  const [speechRate, setSpeechRate] = useState(0.9);
+  const [speechRate, setSpeechRate] = useState(0.8);
   const [speechPitch, setSpeechPitch] = useState(1);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -74,7 +74,8 @@ export function TypingPracticeUI() {
         const availableVoices = window.speechSynthesis.getVoices();
         setVoices(availableVoices);
         if (availableVoices.length > 0 && !selectedVoice) {
-          setSelectedVoice(availableVoices.find(v => v.default)?.name || availableVoices[0].name);
+          const ukMaleVoice = availableVoices.find(v => v.name === 'Google UK English Male');
+          setSelectedVoice(ukMaleVoice?.name || availableVoices.find(v => v.default)?.name || availableVoices[0].name);
         }
       }
     };
@@ -133,6 +134,21 @@ export function TypingPracticeUI() {
       utterance.onend = () => {
         setIsSpeaking(false);
         if(onEnd) onEnd();
+      };
+      utterance.onstart = () => {
+        // This is a workaround for a Chrome bug where onend doesn't fire
+        setTimeout(() => {
+          if (window.speechSynthesis.speaking) {
+            const interval = setInterval(() => {
+              if (!window.speechSynthesis.speaking) {
+                clearInterval(interval);
+                utterance.onend?.(new SpeechSynthesisEvent('end'));
+              }
+            }, 100);
+          } else {
+             utterance.onend?.(new SpeechSynthesisEvent('end'));
+          }
+        }, 500);
       };
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
@@ -355,7 +371,7 @@ export function TypingPracticeUI() {
           <div className="grid gap-2">
             <div className="grid grid-cols-3 items-center gap-4">
               <Label htmlFor="voice">Voice</Label>
-              <Select onValueChange={setSelectedVoice} defaultValue={selectedVoice} disabled={voices.length === 0}>
+              <Select onValueChange={setSelectedVoice} value={selectedVoice} disabled={voices.length === 0}>
                 <SelectTrigger id="voice" className="col-span-2 h-8">
                   <SelectValue placeholder="Select voice" />
                 </SelectTrigger>
@@ -495,4 +511,3 @@ export function TypingPracticeUI() {
     </div>
   );
 }
-

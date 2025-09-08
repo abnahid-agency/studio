@@ -15,7 +15,7 @@ body {
     --popover: 24 95% 97%;
     --popover-foreground: 24 9.8% 10%;
     --primary: 24 95% 60%;
-    --primary-foreground: 24 9.8% 10%;
+    --primary-foreground: 0 0% 100%;
     --secondary: 24 40% 96.1%;
     --secondary-foreground: 24 9.8% 10%;
     --muted: 24 40% 96.1%;
@@ -50,7 +50,7 @@ body {
     --popover: 24 10% 12%;
     --popover-foreground: 0 0% 98%;
     --primary: 24 95% 70%;
-    --primary-foreground: 24 9.8% 10%;
+    --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 14.9%;
     --secondary-foreground: 0 0% 98%;
     --muted: 0 0% 14.9%;
