@@ -50,8 +50,9 @@ const generateSentencesPrompt = ai.definePrompt({
   prompt: `You are a sentence generator for a typing practice application.
 Generate 3 sentences of {{difficulty}} difficulty.
 Sentences should be engaging and relevant to modern topics.
+Each sentence should be between 8 and 25 words long.
 
-Output sentences:`, // Removed Handlebars {{#each sentences}} loop - sentences are already in the correct format
+Output sentences:`,
 });
 
 const generateSentencesFlow = ai.defineFlow(
