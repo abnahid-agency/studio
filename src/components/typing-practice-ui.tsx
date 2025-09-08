@@ -84,7 +84,7 @@ export function TypingPracticeUI() {
     if (speechSynthesis.onvoiceschanged !== undefined) {
       speechSynthesis.onvoiceschanged = populateVoiceList;
     }
-  }, []);
+  }, [selectedVoice]);
 
   useEffect(() => {
     if (isStarted && !isFinished) {
@@ -435,7 +435,7 @@ export function TypingPracticeUI() {
               </Tabs>
               <div className="flex items-center space-x-2">
                 <Switch id="ai-mode" checked={useAi} onCheckedChange={setUseAi} />
-                <Label htmlFor="ai-mode">Use AI Sentences</Label>
+                <Label htmlFor="ai-mode" className='text-white'>Use AI Sentences</Label>
                 {renderTtsControls()}
               </div>
             </div>
