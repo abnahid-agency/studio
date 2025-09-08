@@ -71,21 +71,21 @@ export function TypingPracticeUI() {
         setIsSpeaking(false);
         if(onEnd) onEnd();
       };
+      
+      // Workaround for browser inconsistencies with onend event
+      let spoke = false;
       utterance.onstart = () => {
-        // This is a workaround for a Chrome bug where onend doesn't fire
-        setTimeout(() => {
-          if (window.speechSynthesis.speaking) {
-            const interval = setInterval(() => {
-              if (!window.speechSynthesis.speaking) {
-                clearInterval(interval);
-                utterance.onend?.(new SpeechSynthesisEvent('end'));
-              }
-            }, 100);
-          } else {
-             utterance.onend?.(new SpeechSynthesisEvent('end'));
-          }
-        }, 500);
+          spoke = true;
       };
+      
+      const checkSpeech = setInterval(() => {
+          if (spoke && !window.speechSynthesis.speaking) {
+              clearInterval(checkSpeech);
+              utterance.onend?.(new SpeechSynthesisEvent('end'));
+          }
+      }, 100);
+
+
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
     } else {
@@ -545,5 +545,3 @@ export function TypingPracticeUI() {
     </div>
   );
 }
-
-    
