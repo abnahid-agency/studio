@@ -84,7 +84,7 @@ export function TypingPracticeUI() {
     if (speechSynthesis.onvoiceschanged !== undefined) {
       speechSynthesis.onvoiceschanged = populateVoiceList;
     }
-  }, [selectedVoice]);
+  }, []);
 
   useEffect(() => {
     if (isStarted && !isFinished) {
@@ -111,14 +111,20 @@ export function TypingPracticeUI() {
     };
   }, [isStarted, isFinished]);
   
+  useEffect(() => {
+    if (isTimeUp) {
+      toast({
+        variant: 'destructive',
+        title: 'Time\'s up!',
+        description: 'You ran out of time. Try again!',
+      });
+    }
+  }, [isTimeUp, toast]);
+
+
   const handleTimeUp = () => {
     setIsTimeUp(true);
     setIsFinished(true); // Stop the practice
-    toast({
-      variant: 'destructive',
-      title: 'Time\'s up!',
-      description: 'You ran out of time. Try again!',
-    });
   };
 
   const speak = (text: string, onEnd?: () => void) => {
@@ -294,7 +300,7 @@ export function TypingPracticeUI() {
   
   const renderSubmissionDiff = () => {
     const dmp = new diff_match_patch();
-    const diffs = dmp.diff_main(userInput.trim(), targetSentence);
+    const diffs = dmp.diff_main(userInput.trim() || '', targetSentence || '');
     dmp.diff_cleanupSemantic(diffs);
 
     return (
@@ -436,7 +442,7 @@ export function TypingPracticeUI() {
               </Tabs>
               <div className="flex items-center space-x-2">
                 <Switch id="ai-mode" checked={useAi} onCheckedChange={setUseAi} />
-                <Label htmlFor="ai-mode">Use AI Sentences</Label>
+                <Label htmlFor="ai-mode" className="text-black">Use AI Sentences</Label>
                 {renderTtsControls()}
               </div>
             </div>
@@ -496,11 +502,11 @@ export function TypingPracticeUI() {
                   <Volume2 className="mr-2" /> Listen Again
                 </Button>
                 {isFinished ? (
-                   <Button onClick={isTimeUp ? handleStart : handleNext}>
+                   <Button onClick={isTimeUp ? handleStart : handleNext} className="text-white">
                      {isTimeUp ? "Try Again" : "Next Sentence"} <ArrowRight className="ml-2" />
                    </Button>
                  ) : (
-                   <Button onClick={handleSubmit}>
+                   <Button onClick={handleSubmit} className="text-white">
                      Submit <Check className="ml-2" />
                    </Button>
                 )}
@@ -512,3 +518,5 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
