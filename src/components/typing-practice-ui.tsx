@@ -13,8 +13,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
-import { Volume2, RefreshCw, Check, ArrowRight, Trophy } from 'lucide-react';
+import { Volume2, RefreshCw, Check, ArrowRight, Trophy, Settings } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Slider } from '@/components/ui/slider';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
 
 type Difficulty = 'easy' | 'medium' | 'hard';
 type WpmScore = {
@@ -34,7 +38,6 @@ export function TypingPracticeUI() {
   const [isLoading, setIsLoading] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [showResults, setShowResults] = useState(false);
-  const audioRef = useRef<HTMLAudioElement>(null);
   const { toast } = useToast();
 
   // New state for timer, WPM, and leaderboard
@@ -44,6 +47,13 @@ export function TypingPracticeUI() {
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const startTimeRef = useRef<number | null>(null);
   const [isTimeUp, setIsTimeUp] = useState(false);
+
+  // TTS State
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoice, setSelectedVoice] = useState<string | undefined>();
+  const [speechRate, setSpeechRate] = useState(0.9);
+  const [speechPitch, setSpeechPitch] = useState(1);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const targetSentence = useMemo(() => sentences[currentIndex] || '', [sentences, currentIndex]);
 
@@ -56,6 +66,22 @@ export function TypingPracticeUI() {
       }
     } catch (error) {
       console.error("Could not parse WPM scores from localStorage", error);
+    }
+    
+    // Populate voices for TTS
+    const populateVoiceList = () => {
+      if ('speechSynthesis' in window) {
+        const availableVoices = window.speechSynthesis.getVoices();
+        setVoices(availableVoices);
+        if (availableVoices.length > 0 && !selectedVoice) {
+          setSelectedVoice(availableVoices.find(v => v.default)?.name || availableVoices[0].name);
+        }
+      }
+    };
+
+    populateVoiceList();
+    if (speechSynthesis.onvoiceschanged !== undefined) {
+      speechSynthesis.onvoiceschanged = populateVoiceList;
     }
   }, []);
 
@@ -96,20 +122,22 @@ export function TypingPracticeUI() {
 
   const speak = (text: string, onEnd?: () => void) => {
     if ('speechSynthesis' in window) {
+      setIsSpeaking(true);
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.9;
-      utterance.onend = onEnd || null;
+      if (selectedVoice) {
+          const voice = voices.find(v => v.name === selectedVoice);
+          if (voice) utterance.voice = voice;
+      }
+      utterance.rate = speechRate;
+      utterance.pitch = speechPitch;
+      utterance.onend = () => {
+        setIsSpeaking(false);
+        if(onEnd) onEnd();
+      };
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
     } else {
       toast({ variant: 'destructive', title: 'TTS not supported', description: 'Your browser does not support text-to-speech.' });
-    }
-  };
-
-  const playCorrectionAudio = (audioDataUri: string) => {
-    if (audioRef.current) {
-      audioRef.current.src = audioDataUri;
-      audioRef.current.play().catch(e => console.error("Audio playback failed", e));
     }
   };
 
@@ -184,8 +212,8 @@ export function TypingPracticeUI() {
 
       if (userWords[currentWordIndex] !== targetWords[currentWordIndex]) {
         try {
-          const { feedbackAudio } = await correctMistake({ userInput: newValue, targetSentence });
-          playCorrectionAudio(feedbackAudio);
+          const { correctedSentence } = await correctMistake({ userInput: newValue, targetSentence });
+          speak(`The correct word is ${correctedSentence.split(' ')[currentWordIndex]}`);
         } catch (error) {
           console.error("AI correction failed:", error);
         }
@@ -222,8 +250,8 @@ export function TypingPracticeUI() {
         description: 'Check the highlighted mistakes below.',
       });
       try {
-        const { feedbackAudio } = await correctMistake({ userInput, targetSentence });
-        playCorrectionAudio(feedbackAudio);
+        const { correctedSentence } = await correctMistake({ userInput, targetSentence });
+        speak(`Here is the correction: ${correctedSentence}`);
       } catch(error) {
         console.error("AI correction failed on submit:", error);
       }
@@ -308,6 +336,69 @@ export function TypingPracticeUI() {
     </div>
   );
 
+  const renderTtsControls = () => (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="icon" className="ml-2">
+          <Settings />
+          <span className="sr-only">Voice Settings</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80">
+        <div className="grid gap-4">
+          <div className="space-y-2">
+            <h4 className="font-medium leading-none">Voice Settings</h4>
+            <p className="text-sm text-muted-foreground">
+              Customize the text-to-speech voice.
+            </p>
+          </div>
+          <div className="grid gap-2">
+            <div className="grid grid-cols-3 items-center gap-4">
+              <Label htmlFor="voice">Voice</Label>
+              <Select onValueChange={setSelectedVoice} defaultValue={selectedVoice} disabled={voices.length === 0}>
+                <SelectTrigger id="voice" className="col-span-2 h-8">
+                  <SelectValue placeholder="Select voice" />
+                </SelectTrigger>
+                <SelectContent>
+                  {voices.map(voice => (
+                    <SelectItem key={voice.name} value={voice.name}>
+                      {voice.name} ({voice.lang})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-3 items-center gap-4">
+              <Label htmlFor="rate">Rate</Label>
+              <Slider
+                id="rate"
+                min={0.5}
+                max={2}
+                step={0.1}
+                defaultValue={[speechRate]}
+                onValueChange={(value) => setSpeechRate(value[0])}
+                className="col-span-2"
+              />
+            </div>
+            <div className="grid grid-cols-3 items-center gap-4">
+              <Label htmlFor="pitch">Pitch</Label>
+              <Slider
+                id="pitch"
+                min={0}
+                max={2}
+                step={0.1}
+                defaultValue={[speechPitch]}
+                onValueChange={(value) => setSpeechPitch(value[0])}
+                className="col-span-2"
+              />
+            </div>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+
+
   return (
     <div className="w-full max-w-4xl mx-auto">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
@@ -329,6 +420,7 @@ export function TypingPracticeUI() {
               <div className="flex items-center space-x-2">
                 <Switch id="ai-mode" checked={useAi} onCheckedChange={setUseAi} />
                 <Label htmlFor="ai-mode">Use AI Sentences</Label>
+                {renderTtsControls()}
               </div>
             </div>
           </CardHeader>
@@ -383,7 +475,7 @@ export function TypingPracticeUI() {
           <CardFooter className="flex justify-end gap-2">
             {isStarted && (
               <>
-                <Button variant="outline" onClick={() => speak(targetSentence)}>
+                <Button variant="outline" onClick={() => speak(targetSentence)} disabled={isSpeaking}>
                   <Volume2 className="mr-2" /> Listen Again
                 </Button>
                 {isFinished ? (
@@ -400,7 +492,7 @@ export function TypingPracticeUI() {
           </CardFooter>
         </Card>
       </motion.div>
-      <audio ref={audioRef} className="hidden" />
     </div>
   );
 }
+
