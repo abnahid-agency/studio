@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { diff_match_patch, DIFF_DELETE, DIFF_INSERT, DIFF_EQUAL } from 'diff-match-patch';
 import { generateSentences } from '@/ai/flows/generate-sentences';
@@ -57,82 +57,7 @@ export function TypingPracticeUI() {
 
   const targetSentence = useMemo(() => sentences[currentIndex] || '', [sentences, currentIndex]);
 
-  const handleTimeUp = () => {
-    setIsTimeUp(true);
-    setIsFinished(true); // Stop the practice
-    const completionPercentage = (userInput.length / targetSentence.length) * 100;
-  
-    if (completionPercentage > 80) {
-      toast({
-        title: "So close!",
-        description: "You were almost there. Give it another shot!",
-      });
-    } else {
-      toast({
-        variant: 'destructive',
-        title: "Time's up!",
-        description: 'You ran out of time. Try again!',
-      });
-    }
-  };
-
-  useEffect(() => {
-    // Load scores from localStorage on component mount
-    try {
-      const storedScores = localStorage.getItem('wpmScores');
-      if (storedScores) {
-        setWpmScores(JSON.parse(storedScores));
-      }
-    } catch (error) {
-      console.error("Could not parse WPM scores from localStorage", error);
-    }
-    
-    // Populate voices for TTS
-    const populateVoiceList = () => {
-      if ('speechSynthesis' in window) {
-        const availableVoices = window.speechSynthesis.getVoices();
-        setVoices(availableVoices);
-        if (availableVoices.length > 0 && !selectedVoice) {
-          const ukMaleVoice = availableVoices.find(v => v.name === 'Google UK English Male');
-          setSelectedVoice(ukMaleVoice?.name || availableVoices.find(v => v.default)?.name || availableVoices[0].name);
-        }
-      }
-    };
-
-    populateVoiceList();
-    if (speechSynthesis.onvoiceschanged !== undefined) {
-      speechSynthesis.onvoiceschanged = populateVoiceList;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isStarted && !isFinished) {
-      startTimeRef.current = Date.now();
-      timerIntervalRef.current = setInterval(() => {
-        setTimeLeft(prevTime => {
-          if (prevTime <= 1) {
-            clearInterval(timerIntervalRef.current!);
-            handleTimeUp();
-            return 0;
-          }
-          return prevTime - 1;
-        });
-      }, 1000);
-    } else {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-    }
-    return () => {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-    };
-  }, [isStarted, isFinished]);
-  
-
-
-  const speak = (text: string, onEnd?: () => void) => {
+  const speak = useCallback((text: string, onEnd?: () => void) => {
     if ('speechSynthesis' in window) {
       setIsSpeaking(true);
       const utterance = new SpeechSynthesisUtterance(text);
@@ -166,9 +91,9 @@ export function TypingPracticeUI() {
     } else {
       toast({ variant: 'destructive', title: 'TTS not supported', description: 'Your browser does not support text-to-speech.' });
     }
-  };
+  }, [selectedVoice, voices, speechRate, speechPitch, toast]);
 
-  const handleStart = async () => {
+  const handleStart = useCallback(async () => {
     setIsLoading(true);
     setIsTimeUp(false);
     try {
@@ -191,7 +116,96 @@ export function TypingPracticeUI() {
       toast({ variant: 'destructive', title: 'Error', description: 'Failed to fetch sentences.' });
     }
     setIsLoading(false);
-  };
+  }, [difficulty, useAi, speak, toast]);
+
+
+  const handleTimeUp = useCallback(() => {
+    setIsTimeUp(true);
+    setIsFinished(true); // Stop the practice
+    const completionPercentage = (userInput.length / targetSentence.length) * 100;
+  
+    if (completionPercentage > 80) {
+      toast({
+        title: "So close!",
+        description: "You were almost there. Give it another shot!",
+      });
+    } else {
+      toast({
+        variant: 'destructive',
+        title: "Time's up!",
+        description: 'You ran out of time. Try again!',
+      });
+    }
+  }, [userInput, targetSentence, toast]);
+
+  useEffect(() => {
+    // Load scores from localStorage on component mount
+    try {
+      const storedScores = localStorage.getItem('wpmScores');
+      if (storedScores) {
+        setWpmScores(JSON.parse(storedScores));
+      }
+    } catch (error) {
+      console.error("Could not parse WPM scores from localStorage", error);
+    }
+    
+    // Populate voices for TTS
+    const populateVoiceList = () => {
+      if ('speechSynthesis' in window) {
+        const availableVoices = window.speechSynthesis.getVoices();
+        setVoices(availableVoices);
+        if (availableVoices.length > 0 && !selectedVoice) {
+          const ukMaleVoice = availableVoices.find(v => v.name === 'Google UK English Male');
+          setSelectedVoice(ukMaleVoice?.name || availableVoices.find(v => v.default)?.name || availableVoices[0].name);
+        }
+      }
+    };
+
+    populateVoiceList();
+    if (speechSynthesis.onvoiceschanged !== undefined) {
+      speechSynthesis.onvoiceschanged = populateVoiceList;
+    }
+  }, [selectedVoice]);
+
+  useEffect(() => {
+    if (isStarted && !isFinished) {
+      startTimeRef.current = Date.now();
+      timerIntervalRef.current = setInterval(() => {
+        setTimeLeft(prevTime => {
+          if (prevTime <= 1) {
+            clearInterval(timerIntervalRef.current!);
+            handleTimeUp();
+            return 0;
+          }
+          return prevTime - 1;
+        });
+      }, 1000);
+    } else {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+      }
+    }
+    return () => {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+      }
+    };
+  }, [isStarted, isFinished, handleTimeUp]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'r') {
+        event.preventDefault();
+        handleStart();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleStart]);
+  
+
 
   const handleNext = () => {
     if (currentIndex < sentences.length - 1) {
@@ -305,7 +319,7 @@ export function TypingPracticeUI() {
   
   const renderSubmissionDiff = () => {
     const dmp = new diff_match_patch();
-    const diffs = dmp.diff_main(userInput.trim(), targetSentence);
+    const diffs = dmp.diff_main(targetSentence, userInput.trim());
     dmp.diff_cleanupSemantic(diffs);
 
     return (
@@ -523,7 +537,3 @@ export function TypingPracticeUI() {
     </div>
   );
 }
-
-    
-
-    
