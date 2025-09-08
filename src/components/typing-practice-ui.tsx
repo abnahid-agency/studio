@@ -40,7 +40,6 @@ export function TypingPracticeUI() {
   const [showResults, setShowResults] = useState(false);
   const { toast } = useToast();
 
-  // New state for timer, WPM, and leaderboard
   const [timeLeft, setTimeLeft] = useState(TIMER_DURATION);
   const [wpm, setWpm] = useState(0);
   const [wpmScores, setWpmScores] = useState<WpmScore[]>([]);
@@ -48,7 +47,6 @@ export function TypingPracticeUI() {
   const startTimeRef = useRef<number | null>(null);
   const [isTimeUp, setIsTimeUp] = useState(false);
 
-  // TTS State
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string | undefined>();
   const [speechRate, setSpeechRate] = useState(1.0);
@@ -72,7 +70,6 @@ export function TypingPracticeUI() {
         if(onEnd) onEnd();
       };
       
-      // Workaround for browser inconsistencies with onend event
       let spoke = false;
       utterance.onstart = () => {
           spoke = true;
@@ -81,7 +78,6 @@ export function TypingPracticeUI() {
       const checkSpeech = setInterval(() => {
           if (spoke && !window.speechSynthesis.speaking) {
               clearInterval(checkSpeech);
-              // Check if onend was already called
               if (isSpeaking) {
                  utterance.onend?.(new SpeechSynthesisEvent('end'));
               }
@@ -95,6 +91,7 @@ export function TypingPracticeUI() {
       toast({ variant: 'destructive', title: 'TTS not supported', description: 'Your browser does not support text-to-speech.' });
     }
   }, [selectedVoice, voices, speechRate, speechPitch, toast, isSpeaking]);
+
 
   const handleStart = useCallback(async () => {
     setIsLoading(true);
@@ -126,24 +123,30 @@ export function TypingPracticeUI() {
   const handleTimeUp = useCallback(() => {
     setIsTimeUp(true);
     setIsFinished(true); // Stop the practice
-    const completionPercentage = (userInput.length / targetSentence.length) * 100;
+    
+    // We need to use a function form of setUserInput to get the latest value
+    // as this callback is memoized and might hold stale state.
+    setUserInput(currentInput => {
+      const completionPercentage = (currentInput.length / targetSentence.length) * 100;
   
-    if (completionPercentage > 80) {
-      toast({
-        title: "So close!",
-        description: "You were almost there. Give it another shot!",
-      });
-    } else {
-      toast({
-        variant: 'destructive',
-        title: "Time's up!",
-        description: 'You ran out of time. Try again!',
-      });
-    }
-  }, [userInput.length, targetSentence.length, toast]);
+      if (completionPercentage > 80) {
+        toast({
+          title: "So close!",
+          description: "You were almost there. Give it another shot!",
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: "Time's up!",
+          description: 'You ran out of time. Try again!',
+        });
+      }
+      return currentInput;
+    });
+
+  }, [targetSentence.length, toast]);
 
   useEffect(() => {
-    // Load scores from localStorage on component mount
     try {
       const storedScores = localStorage.getItem('wpmScores');
       if (storedScores) {
@@ -153,7 +156,6 @@ export function TypingPracticeUI() {
       console.error("Could not parse WPM scores from localStorage", error);
     }
     
-    // Populate voices for TTS
     const populateVoiceList = () => {
       if ('speechSynthesis' in window) {
         const availableVoices = window.speechSynthesis.getVoices();
@@ -180,18 +182,10 @@ export function TypingPracticeUI() {
     };
 
     if (isStarted && !isFinished) {
-      // Ensure no multiple timers running
-      stopTimer(); 
-      
       timerIntervalRef.current = setInterval(() => {
         setTimeLeft(prevTime => {
           if (prevTime <= 1) {
             stopTimer();
-            // Using a callback inside setState to avoid stale state in handleTimeUp
-            setUserInput(currentInput => {
-                // This ensures handleTimeUp has the latest input, but handleTimeUp itself needs to be stable
-                return currentInput;
-            });
             handleTimeUp();
             return 0;
           }
@@ -216,7 +210,32 @@ export function TypingPracticeUI() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [handleStart]);
-  
+
+  const calculateWPM = useCallback(() => {
+    if (!startTimeRef.current || userInput.trim() === '') {
+      return 0;
+    }
+    const timeElapsedInSeconds = (Date.now() - startTimeRef.current) / 1000;
+    if (timeElapsedInSeconds === 0) return 0;
+    const wordsTyped = userInput.trim().split(/\s+/).length;
+    return Math.round((wordsTyped / timeElapsedInSeconds) * 60);
+  }, [userInput]);
+
+  useEffect(() => {
+    let wpmInterval: NodeJS.Timeout | null = null;
+    if (isStarted && !isFinished) {
+      wpmInterval = setInterval(() => {
+        setWpm(calculateWPM());
+      }, 2000);
+    } else if (wpmInterval) {
+      clearInterval(wpmInterval);
+    }
+    return () => {
+      if (wpmInterval) {
+        clearInterval(wpmInterval);
+      }
+    };
+  }, [isStarted, isFinished, calculateWPM]);
 
 
   const handleNext = () => {
@@ -229,7 +248,7 @@ export function TypingPracticeUI() {
       setIsTimeUp(false);
       setTimeLeft(TIMER_DURATION);
       setWpm(0);
-      setIsStarted(true); // To restart timer for next sentence
+      setIsStarted(true); 
       startTimeRef.current = Date.now();
       speak(sentences[nextIndex]);
     } else {
@@ -238,34 +257,9 @@ export function TypingPracticeUI() {
     }
   };
 
-  const calculateWPM = useCallback((currentInput: string) => {
-    if (!startTimeRef.current || currentInput.trim() === '') {
-      return 0;
-    }
-    const timeElapsedInSeconds = (Date.now() - startTimeRef.current) / 1000;
-    const wordsTyped = currentInput.trim().split(/\s+/).length;
-    return Math.round((wordsTyped / timeElapsedInSeconds) * 60);
-  }, []);
-
-  useEffect(() => {
-    let wpmInterval: NodeJS.Timeout | null = null;
-    if (isStarted && !isFinished && difficulty === 'medium') {
-      wpmInterval = setInterval(() => {
-        // Pass userInput directly to the stable calculateWPM function
-        setWpm(calculateWPM(userInput));
-      }, 2000);
-    }
-    return () => {
-      if (wpmInterval) {
-        clearInterval(wpmInterval);
-      }
-    };
-    // Dependency on userInput is needed here to get the latest value for WPM calculation
-  }, [isStarted, isFinished, difficulty, calculateWPM, userInput]);
-
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    if (isTimeUp) return;
+    if (isFinished) return;
     
     const newValue = e.target.value;
     setUserInput(newValue);
@@ -278,11 +272,14 @@ export function TypingPracticeUI() {
       const targetWords = targetSentence.split(' ');
       const currentWordIndex = userWords.length - 1;
 
-      if (userWords[currentWordIndex] !== targetWords[currentWordIndex]) {
+      if (currentWordIndex >= 0 && currentWordIndex < targetWords.length && userWords[currentWordIndex] !== targetWords[currentWordIndex]) {
         try {
           const result = await correctMistake({ userInput: newValue, targetSentence });
           if(result && result.correctedSentence){
-            speak(`The correct word is ${result.correctedSentence.split(' ')[currentWordIndex]}`);
+            const correctedWords = result.correctedSentence.split(' ');
+            if (correctedWords.length > currentWordIndex) {
+              speak(`The correct word is ${correctedWords[currentWordIndex]}`);
+            }
           }
         } catch (error) {
           console.error("AI correction failed:", error);
@@ -292,10 +289,11 @@ export function TypingPracticeUI() {
   };
   
   const handleSubmit = async () => {
+    setIsFinished(true); // Stop the timer and input
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-    setIsFinished(true);
-    const finalWpm = calculateWPM(userInput);
-    setWpm(finalWpm); // Final WPM calculation
+    
+    const finalWpm = calculateWPM();
+    setWpm(finalWpm); 
 
     if (difficulty === 'medium' && finalWpm > 0) {
       const newScore: WpmScore = { wpm: finalWpm, date: new Date().toISOString() };
@@ -526,9 +524,10 @@ export function TypingPracticeUI() {
                   <Textarea
                     value={userInput}
                     onChange={handleInputChange}
-                    placeholder={isTimeUp ? "Time's up! Try again." : "Start typing here..."}
+                    placeholder={isFinished ? "Practice complete!" : "Start typing here..."}
                     className="font-code text-lg h-32 focus-visible:ring-accent"
-                    disabled={isFinished || isTimeUp}
+                    disabled={isFinished}
+                    autoFocus
                   />
                   {difficulty === 'medium' && (
                     <div className="absolute bottom-2 right-3 font-mono text-primary font-bold">{wpm} WPM</div>
@@ -554,11 +553,11 @@ export function TypingPracticeUI() {
                   <Volume2 className="mr-2" /> Listen Again
                 </Button>
                 {isFinished ? (
-                   <Button onClick={isTimeUp ? handleStart : handleNext} className="text-white">
+                   <Button onClick={isTimeUp ? handleStart : handleNext} className="text-white bg-primary">
                      {isTimeUp ? "Try Again" : "Next Sentence"} <ArrowRight className="ml-2" />
                    </Button>
                  ) : (
-                   <Button onClick={handleSubmit} className="text-white">
+                   <Button onClick={handleSubmit} className="text-white bg-primary">
                      Submit <Check className="ml-2" />
                    </Button>
                 )}
@@ -570,3 +569,5 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
