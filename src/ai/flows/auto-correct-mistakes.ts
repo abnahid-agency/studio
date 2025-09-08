@@ -4,7 +4,7 @@
 /**
  * @fileOverview This file defines a Genkit flow for providing real-time auto-corrections for typing mistakes using AI.
  *
- * - correctMistake - A function that takes user input and the target sentence, identifies mistakes, and provides corrections using text-to-speech.
+ * - correctMistake - a function that takes user input and the target sentence, identifies mistakes, and provides corrections using text-to-speech.
  * - CorrectMistakeInput - The input type for the correctMistake function.
  * - CorrectMistakeOutput - The return type for the correctMistake function.
  */
@@ -42,9 +42,8 @@ const correctMistakePrompt = ai.definePrompt({
 
   User Input: {{{userInput}}}
   Target Sentence: {{{targetSentence}}}
-  `, 
+  `,
 });
-
 
 const correctMistakeFlow = ai.defineFlow(
   {
@@ -53,15 +52,16 @@ const correctMistakeFlow = ai.defineFlow(
     outputSchema: CorrectMistakeOutputSchema,
   },
   async input => {
-    const {output: correctedSentence} = await correctMistakePrompt(input);
+    const {output} = await correctMistakePrompt(input);
+    const correctedSentence = output || input.targetSentence;
 
-    const { media } = await ai.generate({
+    const {media} = await ai.generate({
       model: googleAI.model('gemini-2.5-flash-preview-tts'),
       config: {
         responseModalities: ['AUDIO'],
         speechConfig: {
           voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Algenib' },
+            prebuiltVoiceConfig: {voiceName: 'Algenib'},
             speakingRate: 0.9,
           },
         },
