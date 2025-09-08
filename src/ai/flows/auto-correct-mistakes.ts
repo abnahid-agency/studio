@@ -62,6 +62,7 @@ const correctMistakeFlow = ai.defineFlow(
         speechConfig: {
           voiceConfig: {
             prebuiltVoiceConfig: { voiceName: 'Algenib' },
+            speakingRate: 0.9,
           },
         },
       },
@@ -112,4 +113,3 @@ async function toWav(
     writer.end();
   });
 }
-
