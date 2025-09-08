@@ -81,7 +81,10 @@ export function TypingPracticeUI() {
       const checkSpeech = setInterval(() => {
           if (spoke && !window.speechSynthesis.speaking) {
               clearInterval(checkSpeech);
-              utterance.onend?.(new SpeechSynthesisEvent('end'));
+              // Check if onend was already called
+              if (isSpeaking) {
+                 utterance.onend?.(new SpeechSynthesisEvent('end'));
+              }
           }
       }, 100);
 
@@ -91,7 +94,7 @@ export function TypingPracticeUI() {
     } else {
       toast({ variant: 'destructive', title: 'TTS not supported', description: 'Your browser does not support text-to-speech.' });
     }
-  }, [selectedVoice, voices, speechRate, speechPitch, toast]);
+  }, [selectedVoice, voices, speechRate, speechPitch, toast, isSpeaking]);
 
   const handleStart = useCallback(async () => {
     setIsLoading(true);
@@ -107,6 +110,7 @@ export function TypingPracticeUI() {
         setShowResults(false);
         setTimeLeft(TIMER_DURATION);
         setWpm(0);
+        startTimeRef.current = Date.now();
         speak(newSentences[0]);
       } else {
         toast({ variant: 'destructive', title: 'Error', description: 'Could not generate sentences.' });
@@ -168,12 +172,26 @@ export function TypingPracticeUI() {
   }, [selectedVoice]);
 
   useEffect(() => {
+    const stopTimer = () => {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+    };
+
     if (isStarted && !isFinished) {
-      startTimeRef.current = Date.now();
+      // Ensure no multiple timers running
+      stopTimer(); 
+      
       timerIntervalRef.current = setInterval(() => {
         setTimeLeft(prevTime => {
           if (prevTime <= 1) {
-            clearInterval(timerIntervalRef.current!);
+            stopTimer();
+            // Using a callback inside setState to avoid stale state in handleTimeUp
+            setUserInput(currentInput => {
+                // This ensures handleTimeUp has the latest input, but handleTimeUp itself needs to be stable
+                return currentInput;
+            });
             handleTimeUp();
             return 0;
           }
@@ -181,15 +199,9 @@ export function TypingPracticeUI() {
         });
       }, 1000);
     } else {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
+      stopTimer();
     }
-    return () => {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-    };
+    return stopTimer;
   }, [isStarted, isFinished, handleTimeUp]);
 
   useEffect(() => {
@@ -218,6 +230,7 @@ export function TypingPracticeUI() {
       setTimeLeft(TIMER_DURATION);
       setWpm(0);
       setIsStarted(true); // To restart timer for next sentence
+      startTimeRef.current = Date.now();
       speak(sentences[nextIndex]);
     } else {
       toast({ title: "Practice Complete!", description: "You've finished all sentences for this difficulty." });
@@ -225,23 +238,30 @@ export function TypingPracticeUI() {
     }
   };
 
-  const calculateWPM = useCallback(() => {
-    if (!startTimeRef.current || userInput.trim() === '') {
-      setWpm(0);
-      return;
+  const calculateWPM = useCallback((currentInput: string) => {
+    if (!startTimeRef.current || currentInput.trim() === '') {
+      return 0;
     }
     const timeElapsedInSeconds = (Date.now() - startTimeRef.current) / 1000;
-    const wordsTyped = userInput.trim().split(/\s+/).length;
-    const wpm = Math.round((wordsTyped / timeElapsedInSeconds) * 60);
-    setWpm(wpm);
-  }, [userInput]);
+    const wordsTyped = currentInput.trim().split(/\s+/).length;
+    return Math.round((wordsTyped / timeElapsedInSeconds) * 60);
+  }, []);
 
   useEffect(() => {
+    let wpmInterval: NodeJS.Timeout | null = null;
     if (isStarted && !isFinished && difficulty === 'medium') {
-      const wpmInterval = setInterval(calculateWPM, 2000); // Calculate WPM every 2 seconds
-      return () => clearInterval(wpmInterval);
+      wpmInterval = setInterval(() => {
+        // Pass userInput directly to the stable calculateWPM function
+        setWpm(calculateWPM(userInput));
+      }, 2000);
     }
-  }, [isStarted, isFinished, difficulty, calculateWPM]);
+    return () => {
+      if (wpmInterval) {
+        clearInterval(wpmInterval);
+      }
+    };
+    // Dependency on userInput is needed here to get the latest value for WPM calculation
+  }, [isStarted, isFinished, difficulty, calculateWPM, userInput]);
 
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -260,8 +280,10 @@ export function TypingPracticeUI() {
 
       if (userWords[currentWordIndex] !== targetWords[currentWordIndex]) {
         try {
-          const { correctedSentence } = await correctMistake({ userInput: newValue, targetSentence });
-          speak(`The correct word is ${correctedSentence.split(' ')[currentWordIndex]}`);
+          const result = await correctMistake({ userInput: newValue, targetSentence });
+          if(result && result.correctedSentence){
+            speak(`The correct word is ${result.correctedSentence.split(' ')[currentWordIndex]}`);
+          }
         } catch (error) {
           console.error("AI correction failed:", error);
         }
@@ -272,10 +294,11 @@ export function TypingPracticeUI() {
   const handleSubmit = async () => {
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     setIsFinished(true);
-    calculateWPM(); // Final WPM calculation
+    const finalWpm = calculateWPM(userInput);
+    setWpm(finalWpm); // Final WPM calculation
 
-    if (difficulty === 'medium' && wpm > 0) {
-      const newScore: WpmScore = { wpm, date: new Date().toISOString() };
+    if (difficulty === 'medium' && finalWpm > 0) {
+      const newScore: WpmScore = { wpm: finalWpm, date: new Date().toISOString() };
       const updatedScores = [newScore, ...wpmScores].slice(0, 5);
       setWpmScores(updatedScores);
       try {
@@ -300,7 +323,9 @@ export function TypingPracticeUI() {
       });
       try {
         const { correctedSentence } = await correctMistake({ userInput, targetSentence });
-        speak(`Here is the correction: ${correctedSentence}`);
+        if(correctedSentence){
+          speak(`Here is the correction: ${correctedSentence}`);
+        }
       } catch(error) {
         console.error("AI correction failed on submit:", error);
       }
