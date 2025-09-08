@@ -13,9 +13,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
-import { Volume2, RefreshCw, Check, X, ArrowRight } from 'lucide-react';
+import { Volume2, RefreshCw, Check, ArrowRight, Trophy } from 'lucide-react';
+import { Progress } from '@/components/ui/progress';
 
 type Difficulty = 'easy' | 'medium' | 'hard';
+type WpmScore = {
+  wpm: number;
+  date: string;
+};
+
+const TIMER_DURATION = 60; // 1 minute
 
 export function TypingPracticeUI() {
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
@@ -30,7 +37,62 @@ export function TypingPracticeUI() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const { toast } = useToast();
 
+  // New state for timer, WPM, and leaderboard
+  const [timeLeft, setTimeLeft] = useState(TIMER_DURATION);
+  const [wpm, setWpm] = useState(0);
+  const [wpmScores, setWpmScores] = useState<WpmScore[]>([]);
+  const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const startTimeRef = useRef<number | null>(null);
+  const [isTimeUp, setIsTimeUp] = useState(false);
+
   const targetSentence = useMemo(() => sentences[currentIndex] || '', [sentences, currentIndex]);
+
+  useEffect(() => {
+    // Load scores from localStorage on component mount
+    try {
+      const storedScores = localStorage.getItem('wpmScores');
+      if (storedScores) {
+        setWpmScores(JSON.parse(storedScores));
+      }
+    } catch (error) {
+      console.error("Could not parse WPM scores from localStorage", error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isStarted && !isFinished) {
+      startTimeRef.current = Date.now();
+      timerIntervalRef.current = setInterval(() => {
+        setTimeLeft(prevTime => {
+          if (prevTime <= 1) {
+            clearInterval(timerIntervalRef.current!);
+            handleTimeUp();
+            return 0;
+          }
+          return prevTime - 1;
+        });
+      }, 1000);
+    } else {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+      }
+    }
+    return () => {
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+      }
+    };
+  }, [isStarted, isFinished]);
+  
+  const handleTimeUp = () => {
+    setIsTimeUp(true);
+    setIsFinished(true); // Stop the practice
+    toast({
+      variant: 'destructive',
+      title: 'Time\'s up!',
+      description: 'You ran out of time. Try again!',
+    });
+  };
 
   const speak = (text: string, onEnd?: () => void) => {
     if ('speechSynthesis' in window) {
@@ -52,6 +114,7 @@ export function TypingPracticeUI() {
 
   const handleStart = async () => {
     setIsLoading(true);
+    setIsTimeUp(false);
     try {
       const { sentences: newSentences } = await generateSentences({ difficulty, useAi });
       if (newSentences && newSentences.length > 0) {
@@ -61,6 +124,8 @@ export function TypingPracticeUI() {
         setIsStarted(true);
         setIsFinished(false);
         setShowResults(false);
+        setTimeLeft(TIMER_DURATION);
+        setWpm(0);
         speak(newSentences[0]);
       } else {
         toast({ variant: 'destructive', title: 'Error', description: 'Could not generate sentences.' });
@@ -79,6 +144,10 @@ export function TypingPracticeUI() {
       setUserInput('');
       setIsFinished(false);
       setShowResults(false);
+      setIsTimeUp(false);
+      setTimeLeft(TIMER_DURATION);
+      setWpm(0);
+      setIsStarted(true); // To restart timer for next sentence
       speak(sentences[nextIndex]);
     } else {
       toast({ title: "Practice Complete!", description: "You've finished all sentences for this difficulty." });
@@ -86,12 +155,26 @@ export function TypingPracticeUI() {
     }
   };
 
+  const calculateWPM = () => {
+    if (!startTimeRef.current || userInput.trim() === '') return;
+    const timeElapsedInSeconds = (Date.now() - startTimeRef.current) / 1000;
+    const wordsTyped = userInput.trim().split(/\s+/).length;
+    const wpm = Math.round((wordsTyped / timeElapsedInSeconds) * 60);
+    setWpm(wpm);
+  };
+
   const handleInputChange = async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    if (isTimeUp) return;
+    
     const newValue = e.target.value;
+    setUserInput(newValue);
+
+    if (difficulty === 'medium') {
+      calculateWPM();
+    }
+    
     const lastChar = newValue.slice(-1);
     const prevValue = userInput;
-
-    setUserInput(newValue);
 
     if (newValue.length > prevValue.length && (lastChar === ' ' || lastChar === '.' || lastChar === ',')) {
       const userWords = newValue.trim().split(' ');
@@ -110,7 +193,20 @@ export function TypingPracticeUI() {
   };
   
   const handleSubmit = async () => {
+    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     setIsFinished(true);
+
+    if (difficulty === 'medium' && wpm > 0) {
+      const newScore: WpmScore = { wpm, date: new Date().toISOString() };
+      const updatedScores = [newScore, ...wpmScores].slice(0, 5);
+      setWpmScores(updatedScores);
+      try {
+        localStorage.setItem('wpmScores', JSON.stringify(updatedScores));
+      } catch (error) {
+        console.error("Could not save WPM scores to localStorage", error);
+      }
+    }
+    
     if (userInput.trim() === targetSentence) {
       toast({
         title: '✅ Correct! Good job.',
@@ -164,13 +260,52 @@ export function TypingPracticeUI() {
           } else if (type === DIFF_INSERT) {
             return <span key={index} className="bg-red-500/20 text-red-500 line-through decoration-2">{text}</span>;
           } else if (type === DIFF_DELETE) {
-            return <span key={index} className="bg-green-500/20 text-green-600 dark:text-green-400 rounded-sm">{text}</span>;
+            // Corrected part was what user was supposed to type
+             return <span key={index} className="bg-green-500/20 text-green-600 dark:text-green-400 rounded-sm">{text}</span>;
           }
           return null;
         })}
       </div>
     );
   };
+
+  const renderWpmMessage = () => {
+    if (difficulty !== 'medium' || wpm === 0 || isFinished) return null;
+
+    let message = '';
+    let colorClass = '';
+
+    if (wpm >= 40) {
+      message = 'Excellent speed for Medium level!';
+      colorClass = 'text-green-500';
+    } else if (wpm >= 20) {
+      message = 'Good speed! Keep going.';
+      colorClass = 'text-blue-500';
+    } else {
+      message = 'Too slow, try typing faster.';
+      colorClass = 'text-orange-500';
+    }
+
+    return <p className={`text-sm font-medium mt-2 ${colorClass}`}>{message}</p>;
+  };
+  
+  const renderLeaderboard = () => (
+    <div className="mt-8">
+      <h3 className="text-lg font-semibold flex items-center gap-2"><Trophy className="text-yellow-500"/> WPM Leaderboard (Medium)</h3>
+      {wpmScores.length > 0 ? (
+        <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
+          {wpmScores.map((score, index) => (
+            <li key={index} className="flex justify-between items-center bg-muted/30 p-2 rounded-md">
+              <span>{new Date(score.date).toLocaleDateString()} - {new Date(score.date).toLocaleTimeString()}</span>
+              <span className="font-bold text-primary">{score.wpm} WPM</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground mt-2">No scores yet. Complete some medium-level practice sessions to see your name here!</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="w-full max-w-4xl mx-auto">
@@ -196,29 +331,45 @@ export function TypingPracticeUI() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="min-h-[250px]">
+          <CardContent className="min-h-[300px]">
             {!isStarted ? (
-              <div className="flex h-full items-center justify-center">
-                <Button size="lg" onClick={handleStart} disabled={isLoading}>
+              <div className="flex flex-col h-full items-center justify-center">
+                 <Button size="lg" onClick={handleStart} disabled={isLoading}>
                   {isLoading ? <RefreshCw className="animate-spin mr-2" /> : null}
                   {isLoading ? 'Generating...' : 'Start Practice'}
                 </Button>
+                {renderLeaderboard()}
               </div>
             ) : (
               <div>
-                <CardDescription className="mb-4">Listen and type the sentence below:</CardDescription>
+                <div className="mb-4">
+                  <div className="flex justify-between items-center mb-2">
+                    <CardDescription>Listen and type the sentence below:</CardDescription>
+                     <div className="text-lg font-semibold font-mono text-primary">{Math.floor(timeLeft / 60)}:{('0' + timeLeft % 60).slice(-2)}</div>
+                  </div>
+                  <Progress value={(timeLeft / TIMER_DURATION) * 100} className="w-full h-2" />
+                </div>
+
                 <div className="p-6 rounded-lg bg-muted/50 mb-4 select-none">
                     {renderSentenceFeedback()}
                 </div>
-                <Textarea
-                  value={userInput}
-                  onChange={handleInputChange}
-                  placeholder="Start typing here..."
-                  className="font-code text-lg h-32 focus-visible:ring-accent"
-                  disabled={isFinished}
-                />
+
+                <div className="relative">
+                  <Textarea
+                    value={userInput}
+                    onChange={handleInputChange}
+                    placeholder={isTimeUp ? "Time's up! Try again." : "Start typing here..."}
+                    className="font-code text-lg h-32 focus-visible:ring-accent"
+                    disabled={isFinished || isTimeUp}
+                  />
+                  {difficulty === 'medium' && (
+                    <div className="absolute bottom-2 right-3 font-mono text-primary font-bold">{wpm} WPM</div>
+                  )}
+                </div>
+                 {renderWpmMessage()}
+
                 <AnimatePresence>
-                {showResults && (
+                {(showResults && !isTimeUp) && (
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
                     <h3 className="text-md font-semibold mt-4 mb-2 text-muted-foreground">Correction:</h3>
                     {renderSubmissionDiff()}
@@ -235,8 +386,8 @@ export function TypingPracticeUI() {
                   <Volume2 className="mr-2" /> Listen Again
                 </Button>
                 {isFinished ? (
-                   <Button onClick={handleNext}>
-                     Next Sentence <ArrowRight className="ml-2" />
+                   <Button onClick={isTimeUp ? handleStart : handleNext}>
+                     {isTimeUp ? "Try Again" : "Next Sentence"} <ArrowRight className="ml-2" />
                    </Button>
                  ) : (
                    <Button onClick={handleSubmit}>
@@ -252,3 +403,5 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
