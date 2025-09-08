@@ -35,6 +35,7 @@ export function TypingPracticeUI() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userInput, setUserInput] = useState('');
   const [isStarted, setIsStarted] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [showResults, setShowResults] = useState(false);
@@ -54,6 +55,58 @@ export function TypingPracticeUI() {
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   const targetSentence = useMemo(() => sentences[currentIndex] || '', [sentences, currentIndex]);
+  
+  const stopTimer = useCallback(() => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+  }, []);
+
+  const handleTimeUp = useCallback(() => {
+    setIsTimeUp(true);
+    setIsFinished(true);
+    stopTimer();
+    
+    // We need to use a function form of setUserInput to get the latest value
+    // as this callback is memoized and might hold stale state.
+    setUserInput(currentInput => {
+      const completionPercentage = (currentInput.length / targetSentence.length) * 100;
+  
+      if (completionPercentage > 80) {
+        toast({
+          title: "So close!",
+          description: "You were almost there. Give it another shot!",
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: "Time's up!",
+          description: 'You ran out of time. Try again!',
+        });
+      }
+      return currentInput;
+    });
+
+  }, [targetSentence.length, toast, stopTimer]);
+
+
+  const startTimer = useCallback(() => {
+      if (timerIntervalRef.current) return; // Timer already running
+      
+      startTimeRef.current = Date.now();
+      timerIntervalRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - (startTimeRef.current || 0)) / 1000);
+        const newTimeLeft = TIMER_DURATION - elapsed;
+
+        if (newTimeLeft <= 0) {
+          setTimeLeft(0);
+          handleTimeUp();
+        } else {
+          setTimeLeft(newTimeLeft);
+        }
+      }, 1000);
+  }, [handleTimeUp]);
 
   const speak = useCallback((text: string, onEnd?: () => void) => {
     if ('speechSynthesis' in window) {
@@ -76,7 +129,10 @@ export function TypingPracticeUI() {
       };
       
       const checkSpeech = setInterval(() => {
-          if (spoke && !window.speechSynthesis.speaking) {
+        if (window.speechSynthesis.speaking) {
+          spoke = true;
+        }
+        if (spoke && !window.speechSynthesis.speaking) {
               clearInterval(checkSpeech);
               if (isSpeaking) {
                  utterance.onend?.(new SpeechSynthesisEvent('end'));
@@ -95,7 +151,10 @@ export function TypingPracticeUI() {
 
   const handleStart = useCallback(async () => {
     setIsLoading(true);
+    setIsStarted(false);
+    setIsTyping(false);
     setIsTimeUp(false);
+    stopTimer();
     try {
       const { sentences: newSentences } = await generateSentences({ difficulty, useAi });
       if (newSentences && newSentences.length > 0) {
@@ -107,7 +166,6 @@ export function TypingPracticeUI() {
         setShowResults(false);
         setTimeLeft(TIMER_DURATION);
         setWpm(0);
-        startTimeRef.current = Date.now();
         speak(newSentences[0]);
       } else {
         toast({ variant: 'destructive', title: 'Error', description: 'Could not generate sentences.' });
@@ -117,34 +175,8 @@ export function TypingPracticeUI() {
       toast({ variant: 'destructive', title: 'Error', description: 'Failed to fetch sentences.' });
     }
     setIsLoading(false);
-  }, [difficulty, useAi, speak, toast]);
+  }, [difficulty, useAi, speak, toast, stopTimer]);
 
-
-  const handleTimeUp = useCallback(() => {
-    setIsTimeUp(true);
-    setIsFinished(true); // Stop the practice
-    
-    // We need to use a function form of setUserInput to get the latest value
-    // as this callback is memoized and might hold stale state.
-    setUserInput(currentInput => {
-      const completionPercentage = (currentInput.length / targetSentence.length) * 100;
-  
-      if (completionPercentage > 80) {
-        toast({
-          title: "So close!",
-          description: "You were almost there. Give it another shot!",
-        });
-      } else {
-        toast({
-          variant: 'destructive',
-          title: "Time's up!",
-          description: 'You ran out of time. Try again!',
-        });
-      }
-      return currentInput;
-    });
-
-  }, [targetSentence.length, toast]);
 
   useEffect(() => {
     try {
@@ -173,30 +205,10 @@ export function TypingPracticeUI() {
     }
   }, [selectedVoice]);
 
-  useEffect(() => {
-    const stopTimer = () => {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-        timerIntervalRef.current = null;
-      }
-    };
 
-    if (isStarted && !isFinished) {
-      timerIntervalRef.current = setInterval(() => {
-        setTimeLeft(prevTime => {
-          if (prevTime <= 1) {
-            stopTimer();
-            handleTimeUp();
-            return 0;
-          }
-          return prevTime - 1;
-        });
-      }, 1000);
-    } else {
-      stopTimer();
-    }
-    return stopTimer;
-  }, [isStarted, isFinished, handleTimeUp]);
+  useEffect(() => {
+    return () => stopTimer();
+  }, [stopTimer]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -223,7 +235,7 @@ export function TypingPracticeUI() {
 
   useEffect(() => {
     let wpmInterval: NodeJS.Timeout | null = null;
-    if (isStarted && !isFinished) {
+    if (isTyping && !isFinished) {
       wpmInterval = setInterval(() => {
         setWpm(calculateWPM());
       }, 2000);
@@ -235,7 +247,7 @@ export function TypingPracticeUI() {
         clearInterval(wpmInterval);
       }
     };
-  }, [isStarted, isFinished, calculateWPM]);
+  }, [isTyping, isFinished, calculateWPM]);
 
 
   const handleNext = () => {
@@ -246,10 +258,11 @@ export function TypingPracticeUI() {
       setIsFinished(false);
       setShowResults(false);
       setIsTimeUp(false);
+      setIsTyping(false);
+      stopTimer();
       setTimeLeft(TIMER_DURATION);
       setWpm(0);
       setIsStarted(true); 
-      startTimeRef.current = Date.now();
       speak(sentences[nextIndex]);
     } else {
       toast({ title: "Practice Complete!", description: "You've finished all sentences for this difficulty." });
@@ -260,6 +273,11 @@ export function TypingPracticeUI() {
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (isFinished) return;
+    
+    if (!isTyping) {
+        setIsTyping(true);
+        startTimer();
+    }
     
     const newValue = e.target.value;
     setUserInput(newValue);
@@ -289,8 +307,8 @@ export function TypingPracticeUI() {
   };
   
   const handleSubmit = async () => {
-    setIsFinished(true); // Stop the timer and input
-    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    setIsFinished(true); 
+    stopTimer();
     
     const finalWpm = calculateWPM();
     setWpm(finalWpm); 
