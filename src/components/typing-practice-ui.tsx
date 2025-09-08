@@ -294,7 +294,7 @@ export function TypingPracticeUI() {
   
   const renderSubmissionDiff = () => {
     const dmp = new diff_match_patch();
-    const diffs = dmp.diff_main(targetSentence, userInput.trim());
+    const diffs = dmp.diff_main(userInput.trim(), targetSentence);
     dmp.diff_cleanupSemantic(diffs);
 
     return (
@@ -303,10 +303,9 @@ export function TypingPracticeUI() {
           if (type === DIFF_EQUAL) {
             return <span key={index}>{text}</span>;
           } else if (type === DIFF_INSERT) {
-            return <span key={index} className="bg-red-500/20 text-red-500 line-through decoration-2">{text}</span>;
+            return <span key={index} className="bg-green-500/20 text-green-600 dark:text-green-400 rounded-sm">{text}</span>;
           } else if (type === DIFF_DELETE) {
-            // Corrected part was what user was supposed to type
-             return <span key={index} className="bg-green-500/20 text-green-600 dark:text-green-400 rounded-sm">{text}</span>;
+             return <span key={index} className="bg-red-500/20 text-red-500 line-through decoration-2">{text}</span>;
           }
           return null;
         })}
@@ -384,29 +383,31 @@ export function TypingPracticeUI() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-3 items-center gap-4">
+            <div className="grid grid-cols-4 items-center gap-4">
               <Label htmlFor="rate">Rate</Label>
               <Slider
                 id="rate"
                 min={0.5}
                 max={2}
                 step={0.1}
-                defaultValue={[speechRate]}
+                value={[speechRate]}
                 onValueChange={(value) => setSpeechRate(value[0])}
                 className="col-span-2"
               />
+               <span className="text-sm text-muted-foreground font-mono">{speechRate.toFixed(1)}</span>
             </div>
-            <div className="grid grid-cols-3 items-center gap-4">
+            <div className="grid grid-cols-4 items-center gap-4">
               <Label htmlFor="pitch">Pitch</Label>
               <Slider
                 id="pitch"
                 min={0}
                 max={2}
                 step={0.1}
-                defaultValue={[speechPitch]}
+                value={[speechPitch]}
                 onValueChange={(value) => setSpeechPitch(value[0])}
                 className="col-span-2"
               />
+              <span className="text-sm text-muted-foreground font-mono">{speechPitch.toFixed(1)}</span>
             </div>
           </div>
         </div>
@@ -511,3 +512,5 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
