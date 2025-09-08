@@ -136,7 +136,7 @@ export function TypingPracticeUI() {
         description: 'You ran out of time. Try again!',
       });
     }
-  }, [userInput, targetSentence, toast]);
+  }, [userInput.length, targetSentence.length, toast]);
 
   useEffect(() => {
     // Load scores from localStorage on component mount
@@ -225,23 +225,30 @@ export function TypingPracticeUI() {
     }
   };
 
-  const calculateWPM = () => {
-    if (!startTimeRef.current || userInput.trim() === '') return;
+  const calculateWPM = useCallback(() => {
+    if (!startTimeRef.current || userInput.trim() === '') {
+      setWpm(0);
+      return;
+    }
     const timeElapsedInSeconds = (Date.now() - startTimeRef.current) / 1000;
     const wordsTyped = userInput.trim().split(/\s+/).length;
     const wpm = Math.round((wordsTyped / timeElapsedInSeconds) * 60);
     setWpm(wpm);
-  };
+  }, [userInput]);
+
+  useEffect(() => {
+    if (isStarted && !isFinished && difficulty === 'medium') {
+      const wpmInterval = setInterval(calculateWPM, 2000); // Calculate WPM every 2 seconds
+      return () => clearInterval(wpmInterval);
+    }
+  }, [isStarted, isFinished, difficulty, calculateWPM]);
+
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (isTimeUp) return;
     
     const newValue = e.target.value;
     setUserInput(newValue);
-
-    if (difficulty === 'medium') {
-      calculateWPM();
-    }
     
     const lastChar = newValue.slice(-1);
     const prevValue = userInput;
@@ -265,6 +272,7 @@ export function TypingPracticeUI() {
   const handleSubmit = async () => {
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     setIsFinished(true);
+    calculateWPM(); // Final WPM calculation
 
     if (difficulty === 'medium' && wpm > 0) {
       const newScore: WpmScore = { wpm, date: new Date().toISOString() };
@@ -537,3 +545,5 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
