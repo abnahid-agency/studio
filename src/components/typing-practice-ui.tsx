@@ -57,6 +57,25 @@ export function TypingPracticeUI() {
 
   const targetSentence = useMemo(() => sentences[currentIndex] || '', [sentences, currentIndex]);
 
+  const handleTimeUp = () => {
+    setIsTimeUp(true);
+    setIsFinished(true); // Stop the practice
+    const completionPercentage = (userInput.length / targetSentence.length) * 100;
+  
+    if (completionPercentage > 80) {
+      toast({
+        title: "So close!",
+        description: "You were almost there. Give it another shot!",
+      });
+    } else {
+      toast({
+        variant: 'destructive',
+        title: "Time's up!",
+        description: 'You ran out of time. Try again!',
+      });
+    }
+  };
+
   useEffect(() => {
     // Load scores from localStorage on component mount
     try {
@@ -111,21 +130,7 @@ export function TypingPracticeUI() {
     };
   }, [isStarted, isFinished]);
   
-  useEffect(() => {
-    if (isTimeUp) {
-      toast({
-        variant: 'destructive',
-        title: 'Time\'s up!',
-        description: 'You ran out of time. Try again!',
-      });
-    }
-  }, [isTimeUp, toast]);
 
-
-  const handleTimeUp = () => {
-    setIsTimeUp(true);
-    setIsFinished(true); // Stop the practice
-  };
 
   const speak = (text: string, onEnd?: () => void) => {
     if ('speechSynthesis' in window) {
@@ -300,7 +305,7 @@ export function TypingPracticeUI() {
   
   const renderSubmissionDiff = () => {
     const dmp = new diff_match_patch();
-    const diffs = dmp.diff_main(userInput.trim() || '', targetSentence || '');
+    const diffs = dmp.diff_main(userInput.trim(), targetSentence);
     dmp.diff_cleanupSemantic(diffs);
 
     return (
@@ -518,5 +523,7 @@ export function TypingPracticeUI() {
     </div>
   );
 }
+
+    
 
     
