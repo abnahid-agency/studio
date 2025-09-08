@@ -48,8 +48,9 @@ const generateSentencesPrompt = ai.definePrompt({
   input: { schema: GenerateSentencesInputSchema },
   output: { schema: GenerateSentencesOutputSchema },
   prompt: `You are a sentence generator for a typing practice application.
-Generate 3 sentences of {{difficulty}} difficulty.
-Sentences should be engaging and relevant to modern topics.
+Generate 3 unique sentences of {{difficulty}} difficulty.
+The sentences should cover a wide variety of topics to avoid repetition.
+Crucially, create sentences that are excellent for typing practice by including a diverse range of characters and key combinations, helping the user to practice all keys on a standard QWERTY keyboard.
 Each sentence should be between 8 and 25 words long.
 
 Output sentences:`,
